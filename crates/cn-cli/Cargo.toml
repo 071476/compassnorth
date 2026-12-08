@@ -1,0 +1,11 @@
+[package]
+name = "cn-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cn-domain = { path = "../cn-domain" }
+cn-risk = { path = "../cn-risk" }
+serde_json = { workspace = true }
+clap = { workspace = true }
