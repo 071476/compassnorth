@@ -7,5 +7,7 @@ license.workspace = true
 [dependencies]
 cn-domain = { path = "../cn-domain" }
 cn-risk = { path = "../cn-risk" }
-serde_json = { workspace = true }
-clap = { workspace = true }
+cn-weather = { path = "../cn-weather" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }

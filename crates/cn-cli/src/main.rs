@@ -1,40 +1,54 @@
-use cn_domain::{Route, Surface, UserProfile};
-use cn_risk::{assess_risk, RiskInput};
+use anyhow::Result;
 use clap::Parser;
+use cn_domain::{Route, Surface, UserProfile};
+use cn_risk::{RiskInput, assess_risk};
+use cn_weather::get_forecast;
 
-#[derive(Parser)]
+#[derive(Parser, Debug)]
+#[command(
+    name = "compassnorth",
+    about = "Offline-first safety and decision copilot for outdoor activities"
+)]
 struct Args {
-    #[arg(long, default_value = "18.4")]
+    #[arg(long)]
+    latitude: f64,
+
+    #[arg(long)]
+    longitude: f64,
+
+    #[arg(long)]
     distance_km: f64,
 
-    #[arg(long, default_value = "420")]
+    #[arg(long)]
     elevation_gain_m: f64,
 
-    #[arg(long, default_value = "28")]
-    temperature_c: f64,
-
-    #[arg(long, default_value = "18")]
-    wind_kmh: f64,
-
-    #[arg(long, default_value = "2")]
-    precipitation_mm: f64,
-
-    #[arg(long, default_value = "0.6")]
-    thunderstorm_probability: f64,
-
-    #[arg(long, default_value = "4")]
+    #[arg(long)]
     hours_until_sunset: f64,
 
-    #[arg(long, default_value = "2")]
+    #[arg(long)]
     water_liters: f64,
 }
 
-fn main() {
+#[tokio::main]
+async fn main() -> Result<()> {
     let args = Args::parse();
 
+    println!("Fetching live weather forecast...");
+
+    let weather = get_forecast(args.latitude, args.longitude).await?;
+
+    println!("Weather:");
+    println!("  Temperature: {:.1} C", weather.temperature_c);
+    println!("  Wind: {:.1} km/h", weather.wind_kmh);
+    println!("  Precipitation: {:.1} mm", weather.precipitation_mm);
+    println!(
+        "  Precipitation probability: {:.0}%",
+        weather.precipitation_probability
+    );
+
     let route = Route {
-        id: "demo-route".into(),
-        name: "Demo Trail".into(),
+        id: "user-route".into(),
+        name: "User route".into(),
         distance_km: args.distance_km,
         elevation_gain_m: args.elevation_gain_m,
         surface: Surface::Dirt,
@@ -45,15 +59,27 @@ fn main() {
     let input = RiskInput {
         route,
         profile,
-        temperature_c: args.temperature_c,
-        wind_kmh: args.wind_kmh,
-        precipitation_mm: args.precipitation_mm,
-        thunderstorm_probability: args.thunderstorm_probability,
+        temperature_c: weather.temperature_c,
+        wind_kmh: weather.wind_kmh,
+        precipitation_mm: weather.precipitation_mm,
+        thunderstorm_probability: weather.precipitation_probability / 100.0,
         hours_until_sunset: args.hours_until_sunset,
         water_liters: args.water_liters,
     };
 
     let assessment = assess_risk(&input);
 
-    println!("{}", serde_json::to_string_pretty(&assessment).unwrap());
+    println!();
+    println!("Risk assessment:");
+    println!("  Level: {:?}", assessment.level);
+    println!("  Score: {}", assessment.score);
+    println!("  Safe until: {}", assessment.safe_until);
+    println!("  Reasons:");
+    for reason in assessment.reasons {
+        println!("    - {}", reason);
+    }
+    println!("  Recommendation:");
+    println!("    {}", assessment.recommendation);
+
+    Ok(())
 }
