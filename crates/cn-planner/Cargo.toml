@@ -1,0 +1,8 @@
+[package]
+name = "cn-planner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cn-domain = { path = "../cn-domain" }

@@ -4,7 +4,8 @@ members = [
   "crates/cn-domain",
   "crates/cn-risk",
   "crates/cn-cli",
-  "crates/cn-weather"
+  "crates/cn-weather",
+  "crates/cn-planner"
 ]
 
 [workspace.package]
