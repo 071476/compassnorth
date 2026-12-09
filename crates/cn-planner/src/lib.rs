@@ -2,6 +2,21 @@ use cn_domain::{Route, Surface, UserProfile};
 
 const ASCENT_METERS_PER_HOUR: f64 = 600.0;
 const MIN_PACE_KMH: f64 = 0.5;
+const SAFETY_BUFFER_HOURS: f64 = 1.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanStatus {
+    Comfortable,
+    Tight,
+    NotEnough,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoutePlan {
+    pub estimated_hours: f64,
+    pub buffer_hours: f64,
+    pub status: PlanStatus,
+}
 
 fn surface_factor(surface: Surface) -> f64 {
     match surface {
@@ -21,6 +36,29 @@ pub fn estimate_route_time(route: &Route, profile: &UserProfile) -> f64 {
     (walking_hours + climbing_hours) * surface_factor(route.surface)
 }
 
+pub fn evaluate_time_window(
+    route: &Route,
+    profile: &UserProfile,
+    hours_until_sunset: f64,
+) -> RoutePlan {
+    let estimated_hours = estimate_route_time(route, profile);
+    let buffer_hours = hours_until_sunset - estimated_hours;
+
+    let status = if buffer_hours >= SAFETY_BUFFER_HOURS {
+        PlanStatus::Comfortable
+    } else if buffer_hours >= 0.0 {
+        PlanStatus::Tight
+    } else {
+        PlanStatus::NotEnough
+    };
+
+    RoutePlan {
+        estimated_hours,
+        buffer_hours,
+        status,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -35,12 +73,13 @@ mod tests {
         }
     }
 
+    fn two_hour_route() -> Route {
+        route(9.0, 0.0, Surface::Paved)
+    }
+
     #[test]
     fn flat_paved_route_uses_pace_only() {
-        let hours = estimate_route_time(
-            &route(9.0, 0.0, Surface::Paved),
-            &UserProfile::default_hiker(),
-        );
+        let hours = estimate_route_time(&two_hour_route(), &UserProfile::default_hiker());
         assert!((hours - 2.0).abs() < 1e-9);
     }
 
@@ -59,5 +98,31 @@ mod tests {
         let paved = estimate_route_time(&route(10.0, 300.0, Surface::Paved), &profile);
         let snow = estimate_route_time(&route(10.0, 300.0, Surface::Snow), &profile);
         assert!(snow > paved);
+    }
+
+    #[test]
+    fn plenty_of_daylight_is_comfortable() {
+        let plan = evaluate_time_window(&two_hour_route(), &UserProfile::default_hiker(), 4.0);
+        assert_eq!(plan.status, PlanStatus::Comfortable);
+        assert!((plan.buffer_hours - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn small_margin_is_tight() {
+        let plan = evaluate_time_window(&two_hour_route(), &UserProfile::default_hiker(), 2.5);
+        assert_eq!(plan.status, PlanStatus::Tight);
+    }
+
+    #[test]
+    fn not_enough_daylight_is_flagged() {
+        let plan = evaluate_time_window(&two_hour_route(), &UserProfile::default_hiker(), 1.5);
+        assert_eq!(plan.status, PlanStatus::NotEnough);
+        assert!(plan.buffer_hours < 0.0);
+    }
+
+    #[test]
+    fn exactly_one_hour_buffer_is_comfortable() {
+        let plan = evaluate_time_window(&two_hour_route(), &UserProfile::default_hiker(), 3.0);
+        assert_eq!(plan.status, PlanStatus::Comfortable);
     }
 }
