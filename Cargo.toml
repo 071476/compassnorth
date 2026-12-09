@@ -3,6 +3,8 @@ resolver = "2"
 members = [
   "crates/cn-domain",
   "crates/cn-risk",
+  "crates/cn-safety",
+  "crates/cn-safety",
   "crates/cn-cli",
   "crates/cn-weather",
   "crates/cn-planner",

@@ -14,4 +14,5 @@ cn-domain = { path = "../cn-domain" }
 cn-risk = { path = "../cn-risk" }
 cn-weather = { path = "../cn-weather" }
 cn-planner = { path = "../cn-planner" }
+cn-safety = { path = "../cn-safety" }
 cn-terrain = { path = "../cn-terrain" }

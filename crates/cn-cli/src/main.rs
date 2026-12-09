@@ -199,5 +199,34 @@ async fn main() -> Result<()> {
     println!("  Recommendation:");
     println!("    {}", assessment.recommendation);
 
+    let coldest = window
+        .iter()
+        .map(|h| h.temperature_c)
+        .fold(now.temperature_c, f64::min);
+    let windiest = window
+        .iter()
+        .map(|h| h.wind_kmh)
+        .fold(now.wind_kmh, f64::max);
+    let rain_total: f64 = window.iter().map(|h| h.precipitation_mm).sum();
+
+    let gear = cn_safety::recommend(&cn_safety::GearRequest {
+        temperature_c: coldest,
+        wind_kmh: windiest,
+        precipitation_mm: rain_total,
+        estimated_hours: plan.estimated_hours,
+        elevation_gain_m,
+        daylight_buffer_h: plan.buffer_hours,
+    });
+
+    println!();
+    println!("Recommended gear:");
+    for g in &gear {
+        let mark = match g.priority {
+            cn_safety::Priority::Required => "REQUIRED",
+            cn_safety::Priority::Recommended => "RECOMMENDED",
+        };
+        println!("  [{mark}] {} ({})", g.name, g.reason);
+    }
+
     Ok(())
 }
