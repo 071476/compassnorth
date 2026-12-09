@@ -78,12 +78,7 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
         PlanStatus::Comfortable => {}
     }
 
-    let level = match score {
-        0.0..=24.0 => RiskLevel::Low,
-        25.0..=49.0 => RiskLevel::Medium,
-        50.0..=74.0 => RiskLevel::High,
-        _ => RiskLevel::Critical,
-    };
+    let level = level_for_score(score);
 
     let recommendation = match level {
         RiskLevel::Low => "Proceed with the planned route".into(),
@@ -98,6 +93,15 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
         safe_until: format_hours(input.hours_until_sunset),
         reasons,
         recommendation,
+    }
+}
+
+fn level_for_score(score: f64) -> RiskLevel {
+    match score {
+        s if s < 25.0 => RiskLevel::Low,
+        s if s < 50.0 => RiskLevel::Medium,
+        s if s < 75.0 => RiskLevel::High,
+        _ => RiskLevel::Critical,
     }
 }
 
@@ -199,5 +203,17 @@ mod tests {
         let result = assess_risk(&input);
 
         assert_eq!(result.level, RiskLevel::Critical);
+    }
+
+    #[test]
+    fn score_boundaries_map_to_expected_levels() {
+        assert_eq!(level_for_score(0.0), RiskLevel::Low);
+        assert_eq!(level_for_score(24.9), RiskLevel::Low);
+        assert_eq!(level_for_score(25.0), RiskLevel::Medium);
+        assert_eq!(level_for_score(49.9), RiskLevel::Medium);
+        assert_eq!(level_for_score(50.0), RiskLevel::High);
+        assert_eq!(level_for_score(74.9), RiskLevel::High);
+        assert_eq!(level_for_score(75.0), RiskLevel::Critical);
+        assert_eq!(level_for_score(100.0), RiskLevel::Critical);
     }
 }
