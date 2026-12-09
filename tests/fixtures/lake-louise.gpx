@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="compassnorth-test">
+  <trk>
+    <name>Lake Louise sample</name>
+    <trkseg>
+      <trkpt lat="51.4142" lon="-116.1750"><ele>1540</ele></trkpt>
+      <trkpt lat="51.4200" lon="-116.1700"><ele>1610</ele></trkpt>
+      <trkpt lat="51.4260" lon="-116.1640"><ele>1700</ele></trkpt>
+      <trkpt lat="51.4300" lon="-116.1600"><ele>1760</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>
