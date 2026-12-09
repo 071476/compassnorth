@@ -14,6 +14,19 @@ pub const STRONG_WIND_KMH: f64 = 35.0;
 pub const HOT_C: f64 = 25.0;
 pub const WATER_LITERS_PER_HOUR: f64 = 0.5;
 pub const EXTRA_WATER_LITERS_WHEN_HOT: f64 = 0.5;
+/// A forecast hour counts as stormy above these values.
+pub const STORM_PROBABILITY_PCT: f64 = 40.0;
+pub const STORM_PRECIPITATION_MM: f64 = 0.5;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HourlyConditions {
+    /// Short local time label, e.g. "15:00".
+    pub hour_label: String,
+    pub temperature_c: f64,
+    pub wind_kmh: f64,
+    pub precipitation_mm: f64,
+    pub precipitation_probability: f64,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RiskInput {
@@ -25,6 +38,9 @@ pub struct RiskInput {
     pub thunderstorm_probability: f64,
     pub hours_until_sunset: f64,
     pub water_liters: f64,
+    /// Hourly conditions expected while the user is on the route.
+    #[serde(default)]
+    pub outlook: Vec<HourlyConditions>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +99,35 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
     if input.thunderstorm_probability > 0.4 {
         score += 35.0;
         reasons.push("Thunderstorm probability is elevated".into());
+    }
+
+    // Storm timing: a storm while on the route is worse than rain at home.
+    if let Some(hour) = input.outlook.iter().find(|h| {
+        h.precipitation_probability > STORM_PROBABILITY_PCT
+            && h.precipitation_mm > STORM_PRECIPITATION_MM
+    }) {
+        score += 25.0;
+        reasons.push(format!(
+            "Storm expected around {} while you are on the route",
+            hour.hour_label
+        ));
+    }
+
+    // The temperature may drop below freezing during the outing.
+    if input.temperature_c > FREEZING_C {
+        if let Some(coldest) = input.outlook.iter().min_by(|a, b| {
+            a.temperature_c
+                .partial_cmp(&b.temperature_c)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }) {
+            if coldest.temperature_c <= FREEZING_C {
+                score += 15.0;
+                reasons.push(format!(
+                    "Temperatures drop below freezing around {}",
+                    coldest.hour_label
+                ));
+            }
+        }
     }
 
     if input.route.difficulty_score() > 25.0 {
@@ -182,6 +227,17 @@ mod tests {
             thunderstorm_probability: 0.0,
             hours_until_sunset: 6.0,
             water_liters: 2.0,
+            outlook: Vec::new(),
+        }
+    }
+
+    fn hour(label: &str, temp: f64, wind: f64, precip_mm: f64, prob: f64) -> HourlyConditions {
+        HourlyConditions {
+            hour_label: label.into(),
+            temperature_c: temp,
+            wind_kmh: wind,
+            precipitation_mm: precip_mm,
+            precipitation_probability: prob,
         }
     }
 
@@ -328,5 +384,53 @@ mod tests {
             format_daylight_left(4.1),
             "4 h 06 min of daylight left"
         );
+    }
+
+    #[test]
+    fn storm_during_outing_should_name_the_hour() {
+        let mut input = base_input();
+        input.outlook = vec![hour("15:00", 12.0, 20.0, 3.0, 80.0)];
+
+        let result = assess_risk(&input);
+
+        assert!(result.score >= 25.0);
+        assert!(result.reasons.iter().any(|r| r.contains("15:00")));
+    }
+
+    #[test]
+    fn storm_probability_without_rain_is_not_flagged() {
+        let mut input = base_input();
+        input.outlook = vec![hour("15:00", 12.0, 20.0, 0.1, 80.0)];
+
+        let result = assess_risk(&input);
+
+        assert!(!result.reasons.iter().any(|r| r.contains("Storm expected")));
+    }
+
+    #[test]
+    fn temperature_drop_during_outing_should_warn() {
+        let mut input = base_input();
+        input.temperature_c = 8.0;
+        input.outlook = vec![hour("18:00", -3.0, 10.0, 0.0, 10.0)];
+
+        let result = assess_risk(&input);
+
+        assert!(result.score >= 15.0);
+        assert!(result
+            .reasons
+            .iter()
+            .any(|r| r.contains("below freezing around 18:00")));
+    }
+
+    #[test]
+    fn benign_outlook_adds_no_risk() {
+        let mut input = base_input();
+        input.outlook = vec![hour("12:00", 18.0, 10.0, 0.0, 5.0)];
+
+        let result = assess_risk(&input);
+
+        assert_eq!(result.level, RiskLevel::Low);
+        assert!(result.score < 25.0);
+        assert!(result.reasons.is_empty());
     }
 }

@@ -4,9 +4,9 @@ use anyhow::{bail, Context, Result};
 use clap::Parser;
 use cn_domain::{Route, Surface, UserProfile};
 use cn_planner::{evaluate_time_window, PlanStatus};
-use cn_risk::{assess_risk, RiskInput};
+use cn_risk::{assess_risk, HourlyConditions, RiskInput};
 use cn_terrain::analyze;
-use cn_weather::get_forecast;
+use cn_weather::get_outlook;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -58,6 +58,10 @@ fn parse_surface(name: &str) -> Result<Surface> {
     })
 }
 
+fn hour_label(time: &str) -> &str {
+    time.split('T').nth(1).unwrap_or(time)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
@@ -96,7 +100,7 @@ async fn main() -> Result<()> {
     };
 
     println!("Fetching live weather forecast...");
-    let weather = get_forecast(latitude, longitude).await?;
+    let outlook = get_outlook(latitude, longitude).await?;
 
     let route = Route {
         id: "user-route".into(),
@@ -110,15 +114,33 @@ async fn main() -> Result<()> {
 
     let plan = evaluate_time_window(&route, &profile, args.hours_until_sunset);
 
+    let window = outlook.window(plan.estimated_hours);
+    let now = window
+        .first()
+        .or(outlook.hours.first())
+        .context("forecast returned no hours")?;
+
+    let hourly_conditions: Vec<HourlyConditions> = window
+        .iter()
+        .map(|h| HourlyConditions {
+            hour_label: hour_label(&h.time).to_string(),
+            temperature_c: h.temperature_c,
+            wind_kmh: h.wind_kmh,
+            precipitation_mm: h.precipitation_mm,
+            precipitation_probability: h.precipitation_probability,
+        })
+        .collect();
+
     let input = RiskInput {
         route,
         profile,
-        temperature_c: weather.temperature_c,
-        wind_kmh: weather.wind_kmh,
-        precipitation_mm: weather.precipitation_mm,
-        thunderstorm_probability: weather.precipitation_probability / 100.0,
+        temperature_c: now.temperature_c,
+        wind_kmh: now.wind_kmh,
+        precipitation_mm: now.precipitation_mm,
+        thunderstorm_probability: now.precipitation_probability / 100.0,
         hours_until_sunset: args.hours_until_sunset,
         water_liters: args.water_liters,
+        outlook: hourly_conditions,
     };
 
     let assessment = assess_risk(&input);
@@ -131,14 +153,28 @@ async fn main() -> Result<()> {
     println!("  Source: {}", source);
 
     println!();
-    println!("Weather:");
-    println!("  Temperature: {:.1} C", weather.temperature_c);
-    println!("  Wind: {:.1} km/h", weather.wind_kmh);
-    println!("  Precipitation: {:.1} mm", weather.precipitation_mm);
+    println!("Weather now:");
+    println!("  Temperature: {:.1} C", now.temperature_c);
+    println!("  Wind: {:.1} km/h", now.wind_kmh);
+    println!("  Precipitation: {:.1} mm", now.precipitation_mm);
     println!(
         "  Precipitation probability: {:.0}%",
-        weather.precipitation_probability
+        now.precipitation_probability
     );
+
+    println!();
+    println!("Outlook ({:.1} h on the trail):", plan.estimated_hours);
+    println!("  Time     Temp      Wind        Rain%   Rain");
+    for h in &window {
+        println!(
+            "  {:<8} {:>5.1} C   {:>5.1} km/h   {:>3.0}%   {:.1} mm",
+            hour_label(&h.time),
+            h.temperature_c,
+            h.wind_kmh,
+            h.precipitation_probability,
+            h.precipitation_mm
+        );
+    }
 
     println!();
     println!("Time window:");
