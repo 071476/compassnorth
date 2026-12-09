@@ -11,3 +11,4 @@ cn-weather = { path = "../cn-weather" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
+cn-planner = { path = "../cn-planner" }

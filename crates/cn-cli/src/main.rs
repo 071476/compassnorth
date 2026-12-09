@@ -1,7 +1,8 @@
 use anyhow::Result;
 use clap::Parser;
 use cn_domain::{Route, Surface, UserProfile};
-use cn_risk::{RiskInput, assess_risk};
+use cn_planner::{evaluate_time_window, PlanStatus};
+use cn_risk::{assess_risk, RiskInput};
 use cn_weather::get_forecast;
 
 #[derive(Parser, Debug)]
@@ -56,6 +57,8 @@ async fn main() -> Result<()> {
 
     let profile = UserProfile::default_hiker();
 
+    let plan = evaluate_time_window(&route, &profile, args.hours_until_sunset);
+
     let input = RiskInput {
         route,
         profile,
@@ -68,6 +71,17 @@ async fn main() -> Result<()> {
     };
 
     let assessment = assess_risk(&input);
+
+    println!();
+    println!("Time window:");
+    println!("  Estimated route time: {:.1} h", plan.estimated_hours);
+    println!("  Daylight buffer: {:.1} h", plan.buffer_hours);
+    let status = match plan.status {
+        PlanStatus::Comfortable => "Comfortable",
+        PlanStatus::Tight => "Tight",
+        PlanStatus::NotEnough => "Not enough daylight",
+    };
+    println!("  Status: {}", status);
 
     println!();
     println!("Risk assessment:");
