@@ -5,5 +5,6 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+cn-planner = { path = "../cn-planner" }
 cn-domain = { path = "../cn-domain" }
 serde = { workspace = true }

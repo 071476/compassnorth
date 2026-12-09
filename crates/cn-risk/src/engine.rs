@@ -1,4 +1,5 @@
 use cn_domain::{Route, UserProfile};
+use cn_planner::{evaluate_time_window, PlanStatus};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,9 +65,17 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
         reasons.push("Water supply may be insufficient".into());
     }
 
-    if input.hours_until_sunset < 3.0 {
-        score += 25.0;
-        reasons.push("Limited daylight remaining".into());
+    let plan = evaluate_time_window(&input.route, &input.profile, input.hours_until_sunset);
+    match plan.status {
+        PlanStatus::NotEnough => {
+            score += 40.0;
+            reasons.push("Estimated route time exceeds remaining daylight".into());
+        }
+        PlanStatus::Tight => {
+            score += 20.0;
+            reasons.push("Daylight buffer is under 1 hour".into());
+        }
+        PlanStatus::Comfortable => {}
     }
 
     let level = match score {
@@ -158,6 +167,33 @@ mod tests {
         input.thunderstorm_probability = 0.9;
         input.wind_kmh = 50.0;
         input.hours_until_sunset = 1.0;
+        input.water_liters = 0.5;
+
+        let result = assess_risk(&input);
+
+        assert_eq!(result.level, RiskLevel::Critical);
+    }
+
+    #[test]
+    fn route_longer_than_daylight_should_add_risk() {
+        let mut input = base_input();
+        input.hours_until_sunset = 1.0;
+
+        let result = assess_risk(&input);
+
+        assert!(result.score >= 40.0);
+        assert!(result
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("exceeds remaining daylight")));
+    }
+
+    #[test]
+    fn long_hard_route_with_little_daylight_should_be_critical() {
+        let mut input = base_input();
+        input.route.distance_km = 25.0;
+        input.route.elevation_gain_m = 900.0;
+        input.hours_until_sunset = 2.0;
         input.water_liters = 0.5;
 
         let result = assess_risk(&input);
