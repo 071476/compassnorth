@@ -2,6 +2,19 @@ use cn_domain::{Route, UserProfile};
 use cn_planner::{evaluate_time_window, PlanStatus};
 use serde::{Deserialize, Serialize};
 
+/// At or below this temperature, hypothermia risk starts.
+pub const FREEZING_C: f64 = 0.0;
+/// At or below this temperature, cold becomes extreme.
+pub const EXTREME_COLD_C: f64 = -10.0;
+/// Wind chill matters when it is cool and breezy.
+pub const WIND_CHILL_TEMP_C: f64 = 10.0;
+pub const WIND_CHILL_KMH: f64 = 25.0;
+pub const STRONG_WIND_KMH: f64 = 35.0;
+/// Above this, the body needs extra water.
+pub const HOT_C: f64 = 25.0;
+pub const WATER_LITERS_PER_HOUR: f64 = 0.5;
+pub const EXTRA_WATER_LITERS_WHEN_HOT: f64 = 0.5;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RiskInput {
     pub route: Route,
@@ -18,7 +31,7 @@ pub struct RiskInput {
 pub struct RiskAssessment {
     pub level: RiskLevel,
     pub score: f64,
-    pub safe_until: String,
+    pub daylight_left: String,
     pub reasons: Vec<String>,
     pub recommendation: String,
 }
@@ -35,9 +48,31 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
     let mut score = 0.0;
     let mut reasons = Vec::new();
 
+    // Temperature: heat and cold both hurt.
     if input.temperature_c > 30.0 {
         score += 25.0;
         reasons.push("High temperature increases dehydration risk".into());
+    }
+    if input.temperature_c <= EXTREME_COLD_C {
+        score += 35.0;
+        reasons
+            .push("Extreme cold: exposed skin can freeze within minutes".into());
+    } else if input.temperature_c <= FREEZING_C {
+        score += 25.0;
+        reasons
+            .push("Freezing temperatures: hypothermia risk without proper layers".into());
+    }
+
+    // Wind and wind chill.
+    if input.wind_kmh > STRONG_WIND_KMH {
+        score += 15.0;
+        reasons.push("Strong wind may make exposed sections unsafe".into());
+    }
+    if input.temperature_c <= WIND_CHILL_TEMP_C && input.wind_kmh >= WIND_CHILL_KMH {
+        score += 15.0;
+        reasons.push(
+            "Wind chill: it will feel much colder than the measured temperature".into(),
+        );
     }
 
     if input.precipitation_mm > 5.0 {
@@ -50,22 +85,28 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
         reasons.push("Thunderstorm probability is elevated".into());
     }
 
-    if input.wind_kmh > 35.0 {
-        score += 15.0;
-        reasons.push("Strong wind may make exposed sections unsafe".into());
-    }
-
     if input.route.difficulty_score() > 25.0 {
         score += 15.0;
         reasons.push("Route difficulty is high for the selected profile".into());
     }
 
-    if input.water_liters < 1.5 {
+    let plan = evaluate_time_window(&input.route, &input.profile, input.hours_until_sunset);
+
+    // Water: need grows with time on the trail and with heat.
+    let required_water = plan.estimated_hours * WATER_LITERS_PER_HOUR
+        + if input.temperature_c > HOT_C {
+            EXTRA_WATER_LITERS_WHEN_HOT
+        } else {
+            0.0
+        };
+    if input.water_liters < required_water {
         score += 20.0;
-        reasons.push("Water supply may be insufficient".into());
+        reasons.push(format!(
+            "Water supply ({:.1} L) is below the estimated need ({:.1} L)",
+            input.water_liters, required_water
+        ));
     }
 
-    let plan = evaluate_time_window(&input.route, &input.profile, input.hours_until_sunset);
     match plan.status {
         PlanStatus::NotEnough => {
             score += 40.0;
@@ -82,15 +123,19 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
 
     let recommendation = match level {
         RiskLevel::Low => "Proceed with the planned route".into(),
-        RiskLevel::Medium => "Proceed with caution; monitor conditions and maintain a time buffer".into(),
-        RiskLevel::High => "Consider starting earlier, choosing a shorter route, or turning back early".into(),
+        RiskLevel::Medium => {
+            "Proceed with caution; monitor conditions and maintain a time buffer".into()
+        }
+        RiskLevel::High => {
+            "Consider starting earlier, choosing a shorter route, or turning back early".into()
+        }
         RiskLevel::Critical => "Do not proceed; choose an alternative day or route".into(),
     };
 
     RiskAssessment {
         level,
         score,
-        safe_until: format_hours(input.hours_until_sunset),
+        daylight_left: format_daylight_left(input.hours_until_sunset),
         reasons,
         recommendation,
     }
@@ -105,11 +150,11 @@ fn level_for_score(score: f64) -> RiskLevel {
     }
 }
 
-fn format_hours(hours: f64) -> String {
-    let total_minutes = (hours * 60.0) as i64;
+fn format_daylight_left(hours: f64) -> String {
+    let total_minutes = (hours.max(0.0) * 60.0).round() as i64;
     let h = total_minutes / 60;
     let m = total_minutes % 60;
-    format!("{h:02}:{m:02}")
+    format!("{h} h {m:02} min of daylight left")
 }
 
 #[cfg(test)]
@@ -215,5 +260,73 @@ mod tests {
         assert_eq!(level_for_score(74.9), RiskLevel::High);
         assert_eq!(level_for_score(75.0), RiskLevel::Critical);
         assert_eq!(level_for_score(100.0), RiskLevel::Critical);
+    }
+
+    #[test]
+    fn freezing_temperature_should_increase_risk() {
+        let mut input = base_input();
+        input.temperature_c = -5.0;
+
+        let result = assess_risk(&input);
+
+        assert!(result.score >= 25.0);
+        assert!(result.reasons.iter().any(|r| r.contains("hypothermia")));
+    }
+
+    #[test]
+    fn extreme_cold_scores_higher_than_freezing() {
+        let mut freezing = base_input();
+        freezing.temperature_c = -5.0;
+        let mut extreme = base_input();
+        extreme.temperature_c = -15.0;
+
+        let cold = assess_risk(&freezing);
+        let severe = assess_risk(&extreme);
+
+        assert!(severe.score > cold.score);
+        assert!(severe.reasons.iter().any(|r| r.contains("Extreme cold")));
+    }
+
+    #[test]
+    fn wind_chill_should_increase_risk() {
+        let mut input = base_input();
+        input.temperature_c = 5.0;
+        input.wind_kmh = 30.0;
+
+        let result = assess_risk(&input);
+
+        assert!(result.score >= 15.0);
+        assert!(result.reasons.iter().any(|r| r.contains("Wind chill")));
+    }
+
+    #[test]
+    fn long_route_needs_more_water() {
+        let mut input = base_input();
+        input.route.distance_km = 25.0;
+        input.water_liters = 1.0;
+
+        let result = assess_risk(&input);
+
+        assert!(result.score >= 20.0);
+        assert!(result.reasons.iter().any(|r| r.contains("Water supply")));
+    }
+
+    #[test]
+    fn hot_day_needs_more_water() {
+        let mut input = base_input();
+        input.temperature_c = 32.0;
+        input.water_liters = 1.5;
+
+        let result = assess_risk(&input);
+
+        assert!(result.reasons.iter().any(|r| r.contains("Water supply")));
+    }
+
+    #[test]
+    fn daylight_left_is_a_duration_not_a_clock_time() {
+        assert_eq!(
+            format_daylight_left(4.1),
+            "4 h 06 min of daylight left"
+        );
     }
 }

@@ -155,7 +155,7 @@ async fn main() -> Result<()> {
     println!("Risk assessment:");
     println!("  Level: {:?}", assessment.level);
     println!("  Score: {}", assessment.score);
-    println!("  Safe until: {}", assessment.safe_until);
+    println!("  Daylight: {}", assessment.daylight_left);
     println!("  Reasons:");
     for reason in assessment.reasons {
         println!("    - {}", reason);
