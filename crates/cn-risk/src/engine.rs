@@ -1,5 +1,5 @@
 use cn_domain::{Route, UserProfile};
-use cn_planner::{evaluate_time_window, PlanStatus};
+use cn_planner::{PlanStatus, evaluate_time_window};
 use serde::{Deserialize, Serialize};
 
 /// At or below this temperature, hypothermia risk starts.
@@ -71,12 +71,10 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
     }
     if input.temperature_c <= EXTREME_COLD_C {
         score += 35.0;
-        reasons
-            .push("Extreme cold: exposed skin can freeze within minutes".into());
+        reasons.push("Extreme cold: exposed skin can freeze within minutes".into());
     } else if input.temperature_c <= FREEZING_C {
         score += 25.0;
-        reasons
-            .push("Freezing temperatures: hypothermia risk without proper layers".into());
+        reasons.push("Freezing temperatures: hypothermia risk without proper layers".into());
     }
 
     // Wind and wind chill.
@@ -86,9 +84,7 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
     }
     if input.temperature_c <= WIND_CHILL_TEMP_C && input.wind_kmh >= WIND_CHILL_KMH {
         score += 15.0;
-        reasons.push(
-            "Wind chill: it will feel much colder than the measured temperature".into(),
-        );
+        reasons.push("Wind chill: it will feel much colder than the measured temperature".into());
     }
 
     if input.precipitation_mm > 5.0 {
@@ -128,20 +124,19 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
     }
 
     // The temperature may drop below freezing during the outing.
-    if input.temperature_c > FREEZING_C {
-        if let Some(coldest) = input.outlook.iter().min_by(|a, b| {
+    if input.temperature_c > FREEZING_C
+        && let Some(coldest) = input.outlook.iter().min_by(|a, b| {
             a.temperature_c
                 .partial_cmp(&b.temperature_c)
                 .unwrap_or(std::cmp::Ordering::Equal)
-        }) {
-            if coldest.temperature_c <= FREEZING_C {
-                score += 15.0;
-                reasons.push(format!(
-                    "Temperatures drop below freezing around {}",
-                    coldest.hour_label
-                ));
-            }
-        }
+        })
+        && coldest.temperature_c <= FREEZING_C
+    {
+        score += 15.0;
+        reasons.push(format!(
+            "Temperatures drop below freezing around {}",
+            coldest.hour_label
+        ));
     }
 
     if input.route.difficulty_score() > 25.0 {
@@ -272,10 +267,12 @@ mod tests {
         let result = assess_risk(&input);
 
         assert!(result.score >= 35.0);
-        assert!(result
-            .reasons
-            .iter()
-            .any(|reason| reason.contains("Thunderstorm")));
+        assert!(
+            result
+                .reasons
+                .iter()
+                .any(|reason| reason.contains("Thunderstorm"))
+        );
     }
 
     #[test]
@@ -301,10 +298,12 @@ mod tests {
         let result = assess_risk(&input);
 
         assert!(result.score >= 40.0);
-        assert!(result
-            .reasons
-            .iter()
-            .any(|reason| reason.contains("exceeds remaining daylight")));
+        assert!(
+            result
+                .reasons
+                .iter()
+                .any(|reason| reason.contains("exceeds remaining daylight"))
+        );
     }
 
     #[test]
@@ -394,10 +393,7 @@ mod tests {
 
     #[test]
     fn time_before_sunset_is_a_duration_not_a_clock_time() {
-        assert_eq!(
-            format_time_before_sunset(4.1),
-            "4 h 06 min until sunset"
-        );
+        assert_eq!(format_time_before_sunset(4.1), "4 h 06 min until sunset");
     }
 
     #[test]
@@ -408,7 +404,12 @@ mod tests {
         let result = assess_risk(&input);
 
         assert!(result.score >= 25.0);
-        assert!(result.reasons.iter().any(|r| r.contains("Storm expected around 15:00")));
+        assert!(
+            result
+                .reasons
+                .iter()
+                .any(|r| r.contains("Storm expected around 15:00"))
+        );
     }
 
     #[test]
@@ -430,10 +431,12 @@ mod tests {
         let result = assess_risk(&input);
 
         assert!(result.score >= 15.0);
-        assert!(result
-            .reasons
-            .iter()
-            .any(|r| r.contains("below freezing around 18:00")));
+        assert!(
+            result
+                .reasons
+                .iter()
+                .any(|r| r.contains("below freezing around 18:00"))
+        );
     }
 
     #[test]
@@ -467,10 +470,12 @@ mod tests {
 
         let result = assess_risk(&input);
 
-        assert!(result
-            .reasons
-            .iter()
-            .any(|r| r.contains("Snow expected around 15:00")));
+        assert!(
+            result
+                .reasons
+                .iter()
+                .any(|r| r.contains("Snow expected around 15:00"))
+        );
         assert!(!result.reasons.iter().any(|r| r.contains("Storm expected")));
     }
 }

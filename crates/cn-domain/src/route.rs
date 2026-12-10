@@ -28,8 +28,6 @@ impl Route {
             Surface::Mixed => 1.4,
         };
 
-        (self.distance_km * 0.6
-            + self.elevation_gain_m / 100.0 * 1.4)
-            * surface_weight
+        (self.distance_km * 0.6 + self.elevation_gain_m / 100.0 * 1.4) * surface_weight
     }
 }

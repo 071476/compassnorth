@@ -1,10 +1,10 @@
 mod gpx;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::Parser;
 use cn_domain::{Route, Surface, UserProfile};
-use cn_planner::{evaluate_time_window, PlanStatus};
-use cn_risk::{assess_risk, HourlyConditions, RiskInput};
+use cn_planner::{PlanStatus, evaluate_time_window};
+use cn_risk::{HourlyConditions, RiskInput, assess_risk};
 use cn_terrain::analyze;
 use cn_weather::get_outlook;
 
@@ -179,7 +179,10 @@ async fn main() -> Result<()> {
     println!();
     println!("Time window:");
     println!("  Estimated route time: {:.1} h", plan.estimated_hours);
-    println!("  Daylight margin after the route: {:.1} h", plan.buffer_hours);
+    println!(
+        "  Daylight margin after the route: {:.1} h",
+        plan.buffer_hours
+    );
     let status = match plan.status {
         PlanStatus::Comfortable => "Comfortable",
         PlanStatus::Tight => "Tight",

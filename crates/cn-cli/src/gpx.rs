@@ -1,7 +1,7 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use cn_terrain::TrackPoint;
-use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
+use quick_xml::events::{BytesStart, Event};
 
 /// Parses track points (`<trkpt>`) out of a GPX document.
 pub fn parse_gpx(content: &str) -> Result<Vec<TrackPoint>> {

@@ -23,8 +23,7 @@ pub fn haversine_km(a: &TrackPoint, b: &TrackPoint) -> f64 {
     let dlat = (b.lat - a.lat).to_radians();
     let dlon = (b.lon - a.lon).to_radians();
 
-    let h = (dlat / 2.0).sin().powi(2)
-        + lat1.cos() * lat2.cos() * (dlon / 2.0).sin().powi(2);
+    let h = (dlat / 2.0).sin().powi(2) + lat1.cos() * lat2.cos() * (dlon / 2.0).sin().powi(2);
 
     2.0 * EARTH_RADIUS_KM * h.sqrt().asin()
 }
@@ -68,7 +67,11 @@ mod tests {
     use super::*;
 
     fn pt(lat: f64, lon: f64, ele: Option<f64>) -> TrackPoint {
-        TrackPoint { lat, lon, ele_m: ele }
+        TrackPoint {
+            lat,
+            lon,
+            ele_m: ele,
+        }
     }
 
     fn column(elevations: &[f64]) -> Vec<TrackPoint> {
