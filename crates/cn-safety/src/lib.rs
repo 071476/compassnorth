@@ -14,7 +14,7 @@ pub const RAIN_MM: f64 = 0.5;
 /// Sun protection recommended above this temperature.
 pub const HOT_C: f64 = 25.0;
 /// Extra food and water treatment recommended beyond this duration.
-pub const LONG_ROUTE_H: f64 = 3.0;
+pub const LONG_ROUTE_H: f64 = 4.0;
 /// Trekking poles recommended above this total climb.
 pub const BIG_CLIMB_M: f64 = 800.0;
 /// Headlamp recommended when the daylight margin is under this.
@@ -150,7 +150,7 @@ pub fn recommend(request: &GearRequest) -> Vec<GearItem> {
         items.push(item(
             "Headlamp with spare batteries",
             Priority::Required,
-            "Tight daylight margin: possible return in the dark",
+            "Limited daylight margin: carry a light in case you finish after dusk",
         ));
     }
 
