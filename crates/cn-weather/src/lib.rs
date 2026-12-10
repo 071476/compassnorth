@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -23,6 +23,8 @@ pub struct HourlyForecast {
 pub struct WeatherOutlook {
     /// Local time at the forecast location, e.g. "2026-12-08T18:15".
     pub now: String,
+    /// Local sunset time for the current day, e.g. "2026-12-08T16:12".
+    pub sunset: String,
     pub hours: Vec<HourlyForecast>,
 }
 
@@ -44,6 +46,34 @@ impl WeatherOutlook {
 fn hour_key(time: &str) -> &str {
     let end = time.len().min(13);
     &time[..end]
+}
+
+/// Hours from `now_local` until `sunset_local`.
+///
+/// Both are local ISO times ("YYYY-MM-DDTHH:MM") in the same timezone,
+/// as returned by Open-Meteo with `timezone=auto`. Returns 0.0 when the
+/// sunset has already passed. A malformed time is an error, never a
+/// silent zero.
+pub fn hours_until_sunset(now_local: &str, sunset_local: &str) -> Result<f64> {
+    let now_min = minutes_of_day(now_local)?;
+    let sunset_min = minutes_of_day(sunset_local)?;
+    Ok(((sunset_min - now_min) as f64 / 60.0).max(0.0))
+}
+
+fn minutes_of_day(time: &str) -> Result<i64> {
+    let (_, clock) = time
+        .split_once('T')
+        .ok_or_else(|| anyhow!("bad local time: {time}"))?;
+    let (hour, minute) = clock
+        .split_once(':')
+        .ok_or_else(|| anyhow!("bad local time: {time}"))?;
+    let hour: i64 = hour
+        .parse()
+        .with_context(|| format!("bad local time: {time}"))?;
+    let minute: i64 = minute
+        .parse()
+        .with_context(|| format!("bad local time: {time}"))?;
+    Ok(hour * 60 + minute)
 }
 
 fn read_value(hourly: &serde_json::Value, key: &str) -> Result<f64> {
@@ -101,6 +131,10 @@ pub fn parse_outlook(json: &serde_json::Value) -> Result<WeatherOutlook> {
         .as_str()
         .ok_or_else(|| anyhow!("missing or null 'current.time' in forecast response"))?
         .to_string();
+    let sunset = json["daily"]["sunset"][0]
+        .as_str()
+        .ok_or_else(|| anyhow!("missing or null 'daily.sunset' in forecast response"))?
+        .to_string();
 
     let n = times.len();
     if temps.len() != n || winds.len() != n || precip.len() != n || probs.len() != n {
@@ -126,7 +160,7 @@ pub fn parse_outlook(json: &serde_json::Value) -> Result<WeatherOutlook> {
         )
         .collect();
 
-    Ok(WeatherOutlook { now, hours })
+    Ok(WeatherOutlook { now, sunset, hours })
 }
 
 pub async fn get_forecast(latitude: f64, longitude: f64) -> Result<WeatherForecast> {
@@ -151,7 +185,7 @@ pub async fn get_forecast(latitude: f64, longitude: f64) -> Result<WeatherForeca
 
 pub async fn get_outlook(latitude: f64, longitude: f64) -> Result<WeatherOutlook> {
     let url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}&hourly=temperature_2m,wind_speed_10m,precipitation,precipitation_probability&current=temperature_2m&timezone=auto&forecast_days=2"
+        "https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}&hourly=temperature_2m,wind_speed_10m,precipitation,precipitation_probability&daily=sunset&current=temperature_2m&timezone=auto&forecast_days=2"
     );
 
     let client = reqwest::Client::builder()
@@ -227,6 +261,7 @@ mod tests {
     fn multi_hour_sample() -> serde_json::Value {
         json!({
             "current": { "time": "2026-12-08T18:15" },
+            "daily": { "sunset": ["2026-12-08T22:12"] },
             "hourly": {
                 "time": ["2026-12-08T17:00", "2026-12-08T18:00", "2026-12-08T19:00", "2026-12-08T20:00"],
                 "temperature_2m": [13.0, 12.5, 11.0, 9.5],
@@ -242,6 +277,7 @@ mod tests {
         let outlook = parse_outlook(&multi_hour_sample()).unwrap();
 
         assert_eq!(outlook.now, "2026-12-08T18:15");
+        assert_eq!(outlook.sunset, "2026-12-08T22:12");
         assert_eq!(outlook.hours.len(), 4);
         assert!((outlook.hours[3].precipitation_probability - 80.0).abs() < 1e-9);
     }
@@ -277,6 +313,29 @@ mod tests {
         assert!(err.contains("different lengths"));
     }
 
+    #[test]
+    fn hours_until_sunset_is_computed() {
+        let hours = hours_until_sunset("2026-12-08T12:00", "2026-12-08T16:12").unwrap();
+        assert!((hours - 4.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn after_sunset_is_zero_hours() {
+        let hours = hours_until_sunset("2026-12-08T17:00", "2026-12-08T16:12").unwrap();
+        assert_eq!(hours, 0.0);
+    }
+
+    #[test]
+    fn at_sunset_is_zero_hours() {
+        let hours = hours_until_sunset("2026-12-08T16:12", "2026-12-08T16:12").unwrap();
+        assert_eq!(hours, 0.0);
+    }
+
+    #[test]
+    fn malformed_time_is_an_error() {
+        assert!(hours_until_sunset("noon", "2026-12-08T16:12").is_err());
+    }
+
     #[tokio::test]
     #[ignore = "requires network access to Open-Meteo"]
     async fn live_forecast_from_open_meteo() {
@@ -288,5 +347,16 @@ mod tests {
         assert!(forecast.wind_kmh >= 0.0);
         assert!(forecast.precipitation_mm >= 0.0);
         assert!((0.0..=100.0).contains(&forecast.precipitation_probability));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires network access to Open-Meteo"]
+    async fn live_outlook_from_open_meteo() {
+        let outlook = get_outlook(51.4142, -116.1750)
+            .await
+            .expect("Open-Meteo request should succeed");
+
+        assert!(outlook.sunset.contains('T'));
+        assert!(!outlook.hours.is_empty());
     }
 }

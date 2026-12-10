@@ -38,9 +38,13 @@ struct Args {
     #[arg(long, default_value = "dirt")]
     surface: String,
 
-    /// Daylight hours left before sunset
+    /// Hours of daylight left; computed from the forecast sunset when omitted
     #[arg(long)]
-    hours_until_sunset: f64,
+    hours_until_sunset: Option<f64>,
+
+    /// Use a saved forecast file (JSON) instead of fetching live weather
+    #[arg(long)]
+    weather_json: Option<String>,
 
     /// Water carried in liters
     #[arg(long)]
@@ -93,14 +97,26 @@ async fn main() -> Result<()> {
         )
     };
 
-    let (latitude, longitude) = match (args.latitude, args.longitude, gpx_start) {
-        (Some(lat), Some(lon), _) => (lat, lon),
-        (None, None, Some(start)) => start,
-        _ => bail!("provide both --latitude and --longitude, or a --gpx file"),
+    let outlook = if let Some(path) = &args.weather_json {
+        let content = std::fs::read_to_string(path)
+            .with_context(|| format!("cannot read weather file {path}"))?;
+        let json: serde_json::Value = serde_json::from_str(&content)
+            .with_context(|| format!("weather file {path} is not valid JSON"))?;
+        cn_weather::parse_outlook(&json)?
+    } else {
+        let (latitude, longitude) = match (args.latitude, args.longitude, gpx_start) {
+            (Some(lat), Some(lon), _) => (lat, lon),
+            (None, None, Some(start)) => start,
+            _ => bail!("provide both --latitude and --longitude, or a --gpx file"),
+        };
+        println!("Fetching live weather forecast...");
+        get_outlook(latitude, longitude).await?
     };
 
-    println!("Fetching live weather forecast...");
-    let outlook = get_outlook(latitude, longitude).await?;
+    let hours_until_sunset = match args.hours_until_sunset {
+        Some(hours) => hours,
+        None => cn_weather::hours_until_sunset(&outlook.now, &outlook.sunset)?,
+    };
 
     let route = Route {
         id: "user-route".into(),
@@ -112,7 +128,7 @@ async fn main() -> Result<()> {
 
     let profile = UserProfile::default_hiker();
 
-    let plan = evaluate_time_window(&route, &profile, args.hours_until_sunset);
+    let plan = evaluate_time_window(&route, &profile, hours_until_sunset);
 
     let window = outlook.window(plan.estimated_hours);
     let now = window
@@ -138,7 +154,7 @@ async fn main() -> Result<()> {
         wind_kmh: now.wind_kmh,
         precipitation_mm: now.precipitation_mm,
         thunderstorm_probability: now.precipitation_probability / 100.0,
-        hours_until_sunset: args.hours_until_sunset,
+        hours_until_sunset,
         water_liters: args.water_liters,
         outlook: hourly_conditions,
     };
@@ -178,6 +194,7 @@ async fn main() -> Result<()> {
 
     println!();
     println!("Time window:");
+    println!("  Sunset: {} local", hour_label(&outlook.sunset));
     println!("  Estimated route time: {:.1} h", plan.estimated_hours);
     println!(
         "  Daylight margin after the route: {:.1} h",
@@ -194,7 +211,7 @@ async fn main() -> Result<()> {
     println!("Risk assessment:");
     println!("  Level: {:?}", assessment.level);
     println!("  Score: {}", assessment.score);
-    println!("  Time before sunset: {}", assessment.time_before_sunset);
+    println!("  Daylight: {}", assessment.time_before_sunset);
     println!("  Reasons:");
     for reason in assessment.reasons {
         println!("    - {}", reason);
