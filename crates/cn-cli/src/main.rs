@@ -179,7 +179,7 @@ async fn main() -> Result<()> {
     println!();
     println!("Time window:");
     println!("  Estimated route time: {:.1} h", plan.estimated_hours);
-    println!("  Daylight buffer: {:.1} h", plan.buffer_hours);
+    println!("  Daylight margin after the route: {:.1} h", plan.buffer_hours);
     let status = match plan.status {
         PlanStatus::Comfortable => "Comfortable",
         PlanStatus::Tight => "Tight",
@@ -191,7 +191,7 @@ async fn main() -> Result<()> {
     println!("Risk assessment:");
     println!("  Level: {:?}", assessment.level);
     println!("  Score: {}", assessment.score);
-    println!("  Daylight: {}", assessment.daylight_left);
+    println!("  Time before sunset: {}", assessment.time_before_sunset);
     println!("  Reasons:");
     for reason in assessment.reasons {
         println!("    - {}", reason);

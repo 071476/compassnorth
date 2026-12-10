@@ -47,7 +47,7 @@ pub struct RiskInput {
 pub struct RiskAssessment {
     pub level: RiskLevel,
     pub score: f64,
-    pub daylight_left: String,
+    pub time_before_sunset: String,
     pub reasons: Vec<String>,
     pub recommendation: String,
 }
@@ -96,21 +96,35 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
         reasons.push("Significant precipitation expected".into());
     }
 
+    // Above freezing, heavy rain chance means thunder; below freezing, it is snow.
     if input.thunderstorm_probability > 0.4 {
-        score += 35.0;
-        reasons.push("Thunderstorm probability is elevated".into());
+        if input.temperature_c > FREEZING_C {
+            score += 35.0;
+            reasons.push("Thunderstorm probability is elevated".into());
+        } else {
+            score += 20.0;
+            reasons.push("Snow expected: reduced traction and visibility".into());
+        }
     }
 
-    // Storm timing: a storm while on the route is worse than rain at home.
+    // Storm timing: bad weather while on the route is worse than at home.
     if let Some(hour) = input.outlook.iter().find(|h| {
         h.precipitation_probability > STORM_PROBABILITY_PCT
             && h.precipitation_mm > STORM_PRECIPITATION_MM
     }) {
-        score += 25.0;
-        reasons.push(format!(
-            "Storm expected around {} while you are on the route",
-            hour.hour_label
-        ));
+        if hour.temperature_c > FREEZING_C {
+            score += 25.0;
+            reasons.push(format!(
+                "Storm expected around {} while you are on the route",
+                hour.hour_label
+            ));
+        } else {
+            score += 20.0;
+            reasons.push(format!(
+                "Snow expected around {} while you are on the route",
+                hour.hour_label
+            ));
+        }
     }
 
     // The temperature may drop below freezing during the outing.
@@ -180,7 +194,7 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
     RiskAssessment {
         level,
         score,
-        daylight_left: format_daylight_left(input.hours_until_sunset),
+        time_before_sunset: format_time_before_sunset(input.hours_until_sunset),
         reasons,
         recommendation,
     }
@@ -195,11 +209,11 @@ fn level_for_score(score: f64) -> RiskLevel {
     }
 }
 
-fn format_daylight_left(hours: f64) -> String {
+fn format_time_before_sunset(hours: f64) -> String {
     let total_minutes = (hours.max(0.0) * 60.0).round() as i64;
     let h = total_minutes / 60;
     let m = total_minutes % 60;
-    format!("{h} h {m:02} min of daylight left")
+    format!("{h} h {m:02} min until sunset")
 }
 
 #[cfg(test)]
@@ -379,10 +393,10 @@ mod tests {
     }
 
     #[test]
-    fn daylight_left_is_a_duration_not_a_clock_time() {
+    fn time_before_sunset_is_a_duration_not_a_clock_time() {
         assert_eq!(
-            format_daylight_left(4.1),
-            "4 h 06 min of daylight left"
+            format_time_before_sunset(4.1),
+            "4 h 06 min until sunset"
         );
     }
 
@@ -394,7 +408,7 @@ mod tests {
         let result = assess_risk(&input);
 
         assert!(result.score >= 25.0);
-        assert!(result.reasons.iter().any(|r| r.contains("15:00")));
+        assert!(result.reasons.iter().any(|r| r.contains("Storm expected around 15:00")));
     }
 
     #[test]
@@ -432,5 +446,31 @@ mod tests {
         assert_eq!(result.level, RiskLevel::Low);
         assert!(result.score < 25.0);
         assert!(result.reasons.is_empty());
+    }
+
+    #[test]
+    fn freezing_rain_is_flagged_as_snow_not_thunderstorm() {
+        let mut input = base_input();
+        input.temperature_c = -5.0;
+        input.thunderstorm_probability = 0.8;
+
+        let result = assess_risk(&input);
+
+        assert!(result.reasons.iter().any(|r| r.contains("Snow expected")));
+        assert!(!result.reasons.iter().any(|r| r.contains("Thunderstorm")));
+    }
+
+    #[test]
+    fn snow_hour_in_outlook_is_flagged_as_snow() {
+        let mut input = base_input();
+        input.outlook = vec![hour("15:00", -3.0, 20.0, 3.0, 80.0)];
+
+        let result = assess_risk(&input);
+
+        assert!(result
+            .reasons
+            .iter()
+            .any(|r| r.contains("Snow expected around 15:00")));
+        assert!(!result.reasons.iter().any(|r| r.contains("Storm expected")));
     }
 }
