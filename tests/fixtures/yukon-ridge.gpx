@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="compassnorth-test">
+  <trk>
+    <name>Yukon ridge sample</name>
+    <trkseg>
+      <trkpt lat="51.500" lon="-116.550"><ele>1520</ele></trkpt>
+      <trkpt lat="51.510" lon="-116.545"><ele>1606</ele></trkpt>
+      <trkpt lat="51.520" lon="-116.540"><ele>1692</ele></trkpt>
+      <trkpt lat="51.530" lon="-116.535"><ele>1778</ele></trkpt>
+      <trkpt lat="51.540" lon="-116.530"><ele>1864</ele></trkpt>
+      <trkpt lat="51.550" lon="-116.525"><ele>1950</ele></trkpt>
+      <trkpt lat="51.560" lon="-116.520"><ele>2036</ele></trkpt>
+      <trkpt lat="51.570" lon="-116.515"><ele>2122</ele></trkpt>
+      <trkpt lat="51.580" lon="-116.510"><ele>2208</ele></trkpt>
+      <trkpt lat="51.590" lon="-116.505"><ele>2294</ele></trkpt>
+      <trkpt lat="51.600" lon="-116.500"><ele>2380</ele></trkpt>
+      <trkpt lat="51.610" lon="-116.495"><ele>2466</ele></trkpt>
+      <trkpt lat="51.620" lon="-116.490"><ele>2552</ele></trkpt>
+      <trkpt lat="51.630" lon="-116.485"><ele>2640</ele></trkpt>
+      <trkpt lat="51.640" lon="-116.480"><ele>2530</ele></trkpt>
+      <trkpt lat="51.650" lon="-116.475"><ele>2420</ele></trkpt>
+      <trkpt lat="51.660" lon="-116.470"><ele>2310</ele></trkpt>
+      <trkpt lat="51.670" lon="-116.465"><ele>2200</ele></trkpt>
+      <trkpt lat="51.680" lon="-116.460"><ele>2090</ele></trkpt>
+      <trkpt lat="51.690" lon="-116.455"><ele>1980</ele></trkpt>
+      <trkpt lat="51.700" lon="-116.450"><ele>1870</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>
