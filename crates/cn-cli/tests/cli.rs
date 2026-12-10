@@ -1,0 +1,113 @@
+use std::process::Command;
+
+fn fixture(name: &str) -> String {
+    format!("{}/../../tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+}
+
+fn run(args: &[&str]) -> (String, bool) {
+    let output = Command::new(env!("CARGO_BIN_EXE_cn-cli"))
+        .args(args)
+        .output()
+        .expect("cli binary should run");
+    let mut text = String::from_utf8_lossy(&output.stdout).to_string();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    (text, output.status.success())
+}
+
+#[test]
+fn calm_weather_gives_low_risk() {
+    let (out, ok) = run(&[
+        "--gpx",
+        &fixture("lake-louise.gpx"),
+        "--water-liters",
+        "2",
+        "--weather-json",
+        &fixture("weather-calm.json"),
+    ]);
+
+    assert!(ok, "output: {out}");
+    assert!(out.contains("Level: Low"));
+    assert!(out.contains("Proceed with the planned route"));
+}
+
+#[test]
+fn storm_is_named_with_the_hour() {
+    let (out, ok) = run(&[
+        "--distance-km",
+        "10",
+        "--elevation-gain-m",
+        "400",
+        "--water-liters",
+        "1.5",
+        "--weather-json",
+        &fixture("weather-storm.json"),
+    ]);
+
+    assert!(ok, "output: {out}");
+    assert!(out.contains("Storm expected around 15:00"));
+    assert!(out.contains("Waterproof jacket"));
+}
+
+#[test]
+fn gpx_route_is_analyzed_and_sunset_is_computed() {
+    let (out, ok) = run(&[
+        "--gpx",
+        &fixture("lake-louise.gpx"),
+        "--water-liters",
+        "2",
+        "--weather-json",
+        &fixture("weather-calm.json"),
+    ]);
+
+    assert!(ok, "output: {out}");
+    assert!(out.contains("Distance: 2.04 km"));
+    assert!(out.contains("Elevation gain: 220 m"));
+    assert!(out.contains("Sunset: 16:12 local"));
+    assert!(out.contains("4 h 12 min until sunset"));
+}
+
+#[test]
+fn hours_until_sunset_override_still_works() {
+    let (out, ok) = run(&[
+        "--gpx",
+        &fixture("lake-louise.gpx"),
+        "--water-liters",
+        "2",
+        "--hours-until-sunset",
+        "0.5",
+        "--weather-json",
+        &fixture("weather-calm.json"),
+    ]);
+
+    assert!(ok, "output: {out}");
+    assert!(out.contains("0 h 30 min until sunset"));
+    assert!(out.contains("Not enough daylight"));
+}
+
+#[test]
+fn missing_route_input_fails_with_a_clear_error() {
+    let (out, ok) = run(&[
+        "--water-liters",
+        "2",
+        "--weather-json",
+        &fixture("weather-calm.json"),
+    ]);
+
+    assert!(!ok);
+    assert!(out.contains("--distance-km is required"));
+}
+
+#[test]
+fn missing_weather_file_fails_with_a_clear_error() {
+    let (out, ok) = run(&[
+        "--gpx",
+        &fixture("lake-louise.gpx"),
+        "--water-liters",
+        "2",
+        "--weather-json",
+        "no-such-file.json",
+    ]);
+
+    assert!(!ok);
+    assert!(out.contains("cannot read weather file"));
+}
