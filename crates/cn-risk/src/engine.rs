@@ -156,7 +156,7 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
     if input.water_liters < required_water {
         score += 20.0;
         reasons.push(format!(
-            "Water supply ({:.1} L) is below the estimated need ({:.1} L)",
+            "Water supply ({:.2} L) is below the estimated need ({:.2} L)",
             input.water_liters, required_water
         ));
     }
