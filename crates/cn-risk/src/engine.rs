@@ -463,7 +463,10 @@ mod tests {
                 .iter()
                 .any(|r| r.contains("Severe snowstorm expected around 15:00"))
         );
-        assert!(result.score < 50.0, "score must map below High so the floor lifts it");
+        assert!(
+            result.score < 50.0,
+            "score must map below High so the floor lifts it"
+        );
         assert_eq!(result.level, RiskLevel::High);
     }
 

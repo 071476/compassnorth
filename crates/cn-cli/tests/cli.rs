@@ -111,3 +111,74 @@ fn missing_weather_file_fails_with_a_clear_error() {
     assert!(!ok);
     assert!(out.contains("cannot read weather file"));
 }
+
+#[test]
+fn json_output_carries_the_storm_verdict() {
+    let (out, ok) = run(&[
+        "--distance-km",
+        "10",
+        "--elevation-gain-m",
+        "400",
+        "--water-liters",
+        "1.5",
+        "--weather-json",
+        &fixture("weather-storm.json"),
+        "--json",
+    ]);
+
+    assert!(ok, "output: {out}");
+    let report: serde_json::Value =
+        serde_json::from_str(&out).expect("output should be valid JSON");
+
+    assert_eq!(report["schema_version"].as_u64(), Some(1));
+    assert_eq!(report["risk"]["level"].as_str(), Some("high"));
+    assert_eq!(report["time_window"]["status"].as_str(), Some("tight"));
+    assert_eq!(report["route"]["distance_km"].as_f64(), Some(10.0));
+    assert_eq!(report["route"]["surface"].as_str(), Some("dirt"));
+
+    let hours = report["risk"]["hours_until_sunset"].as_f64().unwrap();
+    assert!((hours - 4.2).abs() < 1e-9, "got {hours}");
+
+    let outlook = report["outlook"].as_array().expect("outlook list");
+    assert_eq!(
+        outlook.last().unwrap()["time"].as_str(),
+        Some("15:00"),
+        "the storm hour should be last in the window"
+    );
+
+    let gear = report["gear"].as_array().expect("gear list");
+    assert!(
+        gear.iter()
+            .any(|g| g["name"].as_str().unwrap_or("").contains("Headlamp")
+                && g["priority"].as_str() == Some("required"))
+    );
+}
+
+#[test]
+fn json_output_for_gpx_route_has_terrain_and_sunset() {
+    let (out, ok) = run(&[
+        "--gpx",
+        &fixture("lake-louise.gpx"),
+        "--water-liters",
+        "2",
+        "--weather-json",
+        &fixture("weather-calm.json"),
+        "--json",
+    ]);
+
+    assert!(ok, "output: {out}");
+    let report: serde_json::Value =
+        serde_json::from_str(&out).expect("output should be valid JSON");
+
+    assert_eq!(report["risk"]["level"].as_str(), Some("low"));
+    assert_eq!(
+        report["time_window"]["status"].as_str(),
+        Some("comfortable")
+    );
+    assert_eq!(report["time_window"]["sunset"].as_str(), Some("16:12"));
+    assert_eq!(report["weather_now"]["time"].as_str(), Some("12:00"));
+
+    let distance = report["route"]["distance_km"].as_f64().unwrap();
+    assert!((distance - 2.04).abs() < 0.01, "got {distance}");
+    assert_eq!(report["route"]["elevation_gain_m"].as_f64(), Some(220.0));
+}

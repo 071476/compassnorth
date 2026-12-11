@@ -1,4 +1,5 @@
 mod gpx;
+mod output;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
@@ -49,6 +50,10 @@ struct Args {
     /// Water carried in liters
     #[arg(long)]
     water_liters: f64,
+
+    /// Print the analysis as JSON instead of text
+    #[arg(long)]
+    json: bool,
 }
 
 fn parse_surface(name: &str) -> Result<Surface> {
@@ -109,7 +114,7 @@ async fn main() -> Result<()> {
             (None, None, Some(start)) => start,
             _ => bail!("provide both --latitude and --longitude, or a --gpx file"),
         };
-        println!("Fetching live weather forecast...");
+        eprintln!("Fetching live weather forecast...");
         get_outlook(latitude, longitude).await?
     };
 
@@ -160,6 +165,77 @@ async fn main() -> Result<()> {
     };
 
     let assessment = assess_risk(&input);
+
+    let coldest = window
+        .iter()
+        .map(|h| h.temperature_c)
+        .fold(now.temperature_c, f64::min);
+    let windiest = window
+        .iter()
+        .map(|h| h.wind_kmh)
+        .fold(now.wind_kmh, f64::max);
+    let rain_total: f64 = window.iter().map(|h| h.precipitation_mm).sum();
+
+    let gear = cn_safety::recommend(&cn_safety::GearRequest {
+        temperature_c: coldest,
+        wind_kmh: windiest,
+        precipitation_mm: rain_total,
+        estimated_hours: plan.estimated_hours,
+        elevation_gain_m,
+        daylight_buffer_h: plan.buffer_hours,
+    });
+
+    if args.json {
+        let report = output::Report {
+            schema_version: output::SCHEMA_VERSION,
+            route: output::RouteOut {
+                distance_km,
+                elevation_gain_m,
+                surface: args.surface.clone(),
+                source,
+            },
+            weather_now: output::HourOut {
+                time: hour_label(&now.time).to_string(),
+                temperature_c: now.temperature_c,
+                wind_kmh: now.wind_kmh,
+                precipitation_mm: now.precipitation_mm,
+                precipitation_probability_pct: now.precipitation_probability,
+            },
+            outlook: window
+                .iter()
+                .map(|h| output::HourOut {
+                    time: hour_label(&h.time).to_string(),
+                    temperature_c: h.temperature_c,
+                    wind_kmh: h.wind_kmh,
+                    precipitation_mm: h.precipitation_mm,
+                    precipitation_probability_pct: h.precipitation_probability,
+                })
+                .collect(),
+            time_window: output::TimeWindowOut {
+                sunset: hour_label(&outlook.sunset).to_string(),
+                estimated_hours: plan.estimated_hours,
+                margin_hours: plan.buffer_hours,
+                status: output::status_name(plan.status),
+            },
+            risk: output::RiskOut {
+                level: output::level_name(assessment.level),
+                score: assessment.score,
+                hours_until_sunset,
+                reasons: assessment.reasons,
+                recommendation: assessment.recommendation,
+            },
+            gear: gear
+                .iter()
+                .map(|g| output::GearOut {
+                    name: g.name.to_string(),
+                    reason: g.reason.to_string(),
+                    priority: output::priority_name(&g.priority),
+                })
+                .collect(),
+        };
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
 
     println!();
     println!("Route:");
@@ -218,25 +294,6 @@ async fn main() -> Result<()> {
     }
     println!("  Recommendation:");
     println!("    {}", assessment.recommendation);
-
-    let coldest = window
-        .iter()
-        .map(|h| h.temperature_c)
-        .fold(now.temperature_c, f64::min);
-    let windiest = window
-        .iter()
-        .map(|h| h.wind_kmh)
-        .fold(now.wind_kmh, f64::max);
-    let rain_total: f64 = window.iter().map(|h| h.precipitation_mm).sum();
-
-    let gear = cn_safety::recommend(&cn_safety::GearRequest {
-        temperature_c: coldest,
-        wind_kmh: windiest,
-        precipitation_mm: rain_total,
-        estimated_hours: plan.estimated_hours,
-        elevation_gain_m,
-        daylight_buffer_h: plan.buffer_hours,
-    });
 
     println!();
     println!("Recommended gear:");
