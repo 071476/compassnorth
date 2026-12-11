@@ -42,7 +42,7 @@ pub struct RiskAssessment {
     pub recommendation: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum RiskLevel {
     Low,
     Medium,
@@ -94,10 +94,34 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
     }
 
     // Storm timing: bad weather while on the route is worse than at home.
-    if let Some(hour) = input.outlook.iter().find(|h| {
+    // A severe storm (heavy precipitation AND strong wind) is never rated
+    // below High, whatever the accumulated score says.
+    let is_severe_storm = |h: &HourlyConditions| {
+        h.precipitation_probability >= SEVERE_STORM_PROBABILITY_PCT
+            && h.precipitation_mm >= SEVERE_STORM_PRECIPITATION_MM
+            && h.wind_kmh >= SEVERE_STORM_WIND_KMH
+    };
+    let is_stormy = |h: &HourlyConditions| {
         h.precipitation_probability > STORM_PROBABILITY_PCT
             && h.precipitation_mm > STORM_PRECIPITATION_MM
-    }) {
+    };
+
+    let mut severe_storm = false;
+    if let Some(hour) = input.outlook.iter().find(|h| is_severe_storm(h)) {
+        severe_storm = true;
+        score += 25.0;
+        if hour.temperature_c > FREEZING_C {
+            reasons.push(format!(
+                "Severe storm expected around {}: heavy rain and strong wind while you are on the route",
+                hour.hour_label
+            ));
+        } else {
+            reasons.push(format!(
+                "Severe snowstorm expected around {}: heavy snow and strong wind while you are on the route",
+                hour.hour_label
+            ));
+        }
+    } else if let Some(hour) = input.outlook.iter().find(|h| is_stormy(h)) {
         if hour.temperature_c > FREEZING_C {
             score += 25.0;
             reasons.push(format!(
@@ -163,7 +187,11 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
         PlanStatus::Comfortable => {}
     }
 
-    let level = level_for_score(score);
+    // Severe storm floor: some combinations are never "just proceed".
+    let mut level = level_for_score(score);
+    if severe_storm && level < RiskLevel::High {
+        level = RiskLevel::High;
+    }
 
     let recommendation = match level {
         RiskLevel::Low => "Proceed with the planned route".into(),
@@ -400,6 +428,43 @@ mod tests {
                 .iter()
                 .any(|r| r.contains("Storm expected around 15:00"))
         );
+        // Mild wind: a normal storm, rated by score alone (25 -> Medium).
+        assert_eq!(result.level, RiskLevel::Medium);
+    }
+
+    #[test]
+    fn severe_storm_is_never_below_high() {
+        let mut input = base_input();
+        input.outlook = vec![hour("15:00", 12.0, 35.0, 3.0, 85.0)];
+
+        let result = assess_risk(&input);
+
+        assert!(
+            result
+                .reasons
+                .iter()
+                .any(|r| r.contains("Severe storm expected around 15:00"))
+        );
+        // Score alone is Medium (25); the severity floor lifts it to High.
+        assert_eq!(result.level, RiskLevel::High);
+    }
+
+    #[test]
+    fn severe_snowstorm_is_never_below_high() {
+        let mut input = base_input();
+        input.temperature_c = 8.0;
+        input.outlook = vec![hour("15:00", -3.0, 35.0, 3.0, 85.0)];
+
+        let result = assess_risk(&input);
+
+        assert!(
+            result
+                .reasons
+                .iter()
+                .any(|r| r.contains("Severe snowstorm expected around 15:00"))
+        );
+        assert!(result.score < 50.0, "score must map below High so the floor lifts it");
+        assert_eq!(result.level, RiskLevel::High);
     }
 
     #[test]

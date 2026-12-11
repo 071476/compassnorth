@@ -44,8 +44,8 @@ fn storm_is_named_with_the_hour() {
     ]);
 
     assert!(ok, "output: {out}");
-    assert!(out.contains("Storm expected around 15:00"));
-    assert!(out.contains("Waterproof jacket"));
+    assert!(out.contains("Severe storm expected around 15:00"));
+    assert!(out.contains("Waterproof jacket") && out.contains("Level: High"));
 }
 
 #[test]

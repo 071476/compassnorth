@@ -36,6 +36,17 @@ pub const STORM_PRECIPITATION_MM: f64 = 0.5;
 /// Rain above this amount (mm) calls for waterproof gear.
 pub const RAIN_GEAR_MM: f64 = 0.5;
 
+// ---- Severe storm policy ----
+
+/// A forecast hour is a SEVERE storm at or above this probability
+/// (percent), and at or above the precipitation and wind values below.
+/// A severe storm during the outing is never rated below High.
+pub const SEVERE_STORM_PROBABILITY_PCT: f64 = 70.0;
+/// A forecast hour is a severe storm at or above this precipitation (mm).
+pub const SEVERE_STORM_PRECIPITATION_MM: f64 = 2.0;
+/// A forecast hour is a severe storm at or above this wind speed (km/h).
+pub const SEVERE_STORM_WIND_KMH: f64 = 30.0;
+
 // ---- Water, food, and equipment ----
 
 /// Water the body needs per hour on the trail, in liters.
