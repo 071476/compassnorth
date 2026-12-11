@@ -182,3 +182,109 @@ fn json_output_for_gpx_route_has_terrain_and_sunset() {
     assert!((distance - 2.04).abs() < 0.01, "got {distance}");
     assert_eq!(report["route"]["elevation_gain_m"].as_f64(), Some(220.0));
 }
+
+fn run_split(args: &[&str]) -> (String, String, bool) {
+    let output = Command::new(env!("CARGO_BIN_EXE_cn-cli"))
+        .args(args)
+        .output()
+        .expect("cli binary should run");
+    (
+        String::from_utf8_lossy(&output.stdout).to_string(),
+        String::from_utf8_lossy(&output.stderr).to_string(),
+        output.status.success(),
+    )
+}
+
+#[test]
+fn json_storm_report_matches_the_text_analysis() {
+    let (stdout, stderr, ok) = run_split(&[
+        "--distance-km",
+        "10",
+        "--elevation-gain-m",
+        "400",
+        "--water-liters",
+        "1.5",
+        "--weather-json",
+        &fixture("weather-storm.json"),
+        "--json",
+    ]);
+
+    assert!(ok, "stderr: {stderr}");
+    let report: serde_json::Value =
+        serde_json::from_str(&stdout).expect("stdout should be valid JSON");
+
+    assert_eq!(report["schema_version"], 1);
+    assert_eq!(report["risk"]["level"], "high");
+    assert_eq!(report["time_window"]["status"], "tight");
+    assert_eq!(report["outlook"].as_array().unwrap().len(), 4);
+
+    let reasons = report["risk"]["reasons"].as_array().unwrap();
+    assert!(reasons.iter().any(|r| {
+        r.as_str()
+            .unwrap()
+            .contains("Severe storm expected around 15:00")
+    }));
+
+    let gear = report["gear"].as_array().unwrap();
+    assert!(gear.iter().any(|g| {
+        g["name"].as_str().unwrap().contains("Headlamp") && g["priority"] == "required"
+    }));
+}
+
+#[test]
+fn json_report_has_exactly_the_documented_top_level_keys() {
+    let (stdout, stderr, ok) = run_split(&[
+        "--gpx",
+        &fixture("lake-louise.gpx"),
+        "--water-liters",
+        "2",
+        "--weather-json",
+        &fixture("weather-calm.json"),
+        "--json",
+    ]);
+
+    assert!(ok, "stderr: {stderr}");
+    assert!(stderr.is_empty(), "stderr must stay clean: {stderr}");
+    let report: serde_json::Value =
+        serde_json::from_str(&stdout).expect("stdout should be valid JSON");
+
+    let mut keys: Vec<&str> = report
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "gear",
+            "outlook",
+            "risk",
+            "route",
+            "schema_version",
+            "time_window",
+            "weather_now"
+        ]
+    );
+    assert_eq!(report["risk"]["level"], "low");
+}
+
+#[test]
+fn json_mode_prints_nothing_on_stdout_when_it_fails() {
+    let (stdout, stderr, ok) = run_split(&[
+        "--distance-km",
+        "10",
+        "--elevation-gain-m",
+        "400",
+        "--water-liters",
+        "1.5",
+        "--weather-json",
+        &fixture("does-not-exist.json"),
+        "--json",
+    ]);
+
+    assert!(!ok);
+    assert!(stdout.is_empty(), "no partial JSON on failure: {stdout}");
+    assert!(stderr.contains("cannot read weather file"));
+}
