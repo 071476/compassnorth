@@ -1,22 +1,12 @@
+use cn_domain::thresholds::*;
 use cn_domain::{Route, UserProfile};
 use cn_planner::{PlanStatus, evaluate_time_window};
 use serde::{Deserialize, Serialize};
 
-/// At or below this temperature, hypothermia risk starts.
-pub const FREEZING_C: f64 = 0.0;
-/// At or below this temperature, cold becomes extreme.
-pub const EXTREME_COLD_C: f64 = -10.0;
-/// Wind chill matters when it is cool and breezy.
-pub const WIND_CHILL_TEMP_C: f64 = 10.0;
-pub const WIND_CHILL_KMH: f64 = 25.0;
-pub const STRONG_WIND_KMH: f64 = 35.0;
-/// Above this, the body needs extra water.
-pub const HOT_C: f64 = 25.0;
-pub const WATER_LITERS_PER_HOUR: f64 = 0.5;
-pub const EXTRA_WATER_LITERS_WHEN_HOT: f64 = 0.5;
-/// A forecast hour counts as stormy above these values.
-pub const STORM_PROBABILITY_PCT: f64 = 40.0;
-pub const STORM_PRECIPITATION_MM: f64 = 0.5;
+/// Rain above this amount (mm) in the current conditions is significant.
+pub const SIGNIFICANT_RAIN_MM: f64 = 5.0;
+/// Wind chill pairing: cool and breezy, in km/h.
+pub const WIND_CHILL_SPEED_KMH: f64 = WIND_CHILL_KMH;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HourlyConditions {
@@ -82,12 +72,12 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
         score += 15.0;
         reasons.push("Strong wind may make exposed sections unsafe".into());
     }
-    if input.temperature_c <= WIND_CHILL_TEMP_C && input.wind_kmh >= WIND_CHILL_KMH {
+    if input.temperature_c <= WIND_CHILL_TEMP_C && input.wind_kmh >= WIND_CHILL_SPEED_KMH {
         score += 15.0;
         reasons.push("Wind chill: it will feel much colder than the measured temperature".into());
     }
 
-    if input.precipitation_mm > 5.0 {
+    if input.precipitation_mm > SIGNIFICANT_RAIN_MM {
         score += 20.0;
         reasons.push("Significant precipitation expected".into());
     }
@@ -168,7 +158,7 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
         }
         PlanStatus::Tight => {
             score += 20.0;
-            reasons.push("Daylight buffer is under 1 hour".into());
+            reasons.push("Daylight margin after the route is under 2 hours".into());
         }
         PlanStatus::Comfortable => {}
     }
@@ -477,5 +467,22 @@ mod tests {
                 .any(|r| r.contains("Snow expected around 15:00"))
         );
         assert!(!result.reasons.iter().any(|r| r.contains("Storm expected")));
+    }
+
+    #[test]
+    fn tight_daylight_margin_adds_risk() {
+        let mut input = base_input();
+        input.route.distance_km = 6.0;
+        input.route.elevation_gain_m = 0.0;
+        input.hours_until_sunset = 2.5;
+
+        let result = assess_risk(&input);
+
+        assert!(
+            result
+                .reasons
+                .iter()
+                .any(|r| r.contains("Daylight margin after the route is under 2 hours"))
+        );
     }
 }

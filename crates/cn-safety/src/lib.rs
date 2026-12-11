@@ -1,24 +1,5 @@
+use cn_domain::thresholds::*;
 use serde::{Deserialize, Serialize};
-
-/// Warm mid-layer recommended below this temperature.
-pub const WARM_LAYER_C: f64 = 5.0;
-/// Insulated gear recommended at or below freezing.
-pub const FREEZING_C: f64 = 0.0;
-/// Extreme cold kit at or below this temperature.
-pub const EXTREME_COLD_C: f64 = -10.0;
-/// Wind shell recommended when cool and breezy.
-pub const WIND_SHELL_TEMP_C: f64 = 10.0;
-pub const WIND_SHELL_KMH: f64 = 25.0;
-/// Waterproofs recommended above this rain amount.
-pub const RAIN_MM: f64 = 0.5;
-/// Sun protection recommended above this temperature.
-pub const HOT_C: f64 = 25.0;
-/// Extra food and water treatment recommended beyond this duration.
-pub const LONG_ROUTE_H: f64 = 4.0;
-/// Trekking poles recommended above this total climb.
-pub const BIG_CLIMB_M: f64 = 800.0;
-/// Headlamp recommended when the daylight margin is under this.
-pub const TIGHT_DAYLIGHT_BUFFER_H: f64 = 2.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GearRequest {
@@ -96,7 +77,7 @@ pub fn recommend(request: &GearRequest) -> Vec<GearItem> {
         ));
     }
 
-    if request.temperature_c <= WIND_SHELL_TEMP_C && request.wind_kmh >= WIND_SHELL_KMH {
+    if request.temperature_c <= WIND_CHILL_TEMP_C && request.wind_kmh >= WIND_CHILL_KMH {
         items.push(item(
             "Windproof shell",
             Priority::Required,
@@ -104,7 +85,7 @@ pub fn recommend(request: &GearRequest) -> Vec<GearItem> {
         ));
     }
 
-    if request.precipitation_mm > RAIN_MM {
+    if request.precipitation_mm > RAIN_GEAR_MM {
         items.push(item(
             "Waterproof jacket and pack cover",
             Priority::Required,
@@ -146,7 +127,7 @@ pub fn recommend(request: &GearRequest) -> Vec<GearItem> {
         ));
     }
 
-    if request.daylight_buffer_h < TIGHT_DAYLIGHT_BUFFER_H {
+    if request.daylight_buffer_h < DAYLIGHT_MARGIN_COMFORT_H {
         items.push(item(
             "Headlamp with spare batteries",
             Priority::Required,

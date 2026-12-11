@@ -1,8 +1,10 @@
+use cn_domain::thresholds::DAYLIGHT_MARGIN_COMFORT_H;
 use cn_domain::{Route, Surface, UserProfile};
 
+/// Meters of climbing that add one hour to the estimate (walking model,
+/// not a safety threshold).
 const ASCENT_METERS_PER_HOUR: f64 = 600.0;
 const MIN_PACE_KMH: f64 = 0.5;
-const SAFETY_BUFFER_HOURS: f64 = 1.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlanStatus {
@@ -44,7 +46,7 @@ pub fn evaluate_time_window(
     let estimated_hours = estimate_route_time(route, profile);
     let buffer_hours = hours_until_sunset - estimated_hours;
 
-    let status = if buffer_hours >= SAFETY_BUFFER_HOURS {
+    let status = if buffer_hours >= DAYLIGHT_MARGIN_COMFORT_H {
         PlanStatus::Comfortable
     } else if buffer_hours >= 0.0 {
         PlanStatus::Tight
@@ -102,9 +104,21 @@ mod tests {
 
     #[test]
     fn plenty_of_daylight_is_comfortable() {
+        let plan = evaluate_time_window(&two_hour_route(), &UserProfile::default_hiker(), 6.0);
+        assert_eq!(plan.status, PlanStatus::Comfortable);
+        assert!((plan.buffer_hours - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn exactly_two_hour_buffer_is_comfortable() {
         let plan = evaluate_time_window(&two_hour_route(), &UserProfile::default_hiker(), 4.0);
         assert_eq!(plan.status, PlanStatus::Comfortable);
-        assert!((plan.buffer_hours - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn one_hour_buffer_is_tight() {
+        let plan = evaluate_time_window(&two_hour_route(), &UserProfile::default_hiker(), 3.0);
+        assert_eq!(plan.status, PlanStatus::Tight);
     }
 
     #[test]
@@ -118,11 +132,5 @@ mod tests {
         let plan = evaluate_time_window(&two_hour_route(), &UserProfile::default_hiker(), 1.5);
         assert_eq!(plan.status, PlanStatus::NotEnough);
         assert!(plan.buffer_hours < 0.0);
-    }
-
-    #[test]
-    fn exactly_one_hour_buffer_is_comfortable() {
-        let plan = evaluate_time_window(&two_hour_route(), &UserProfile::default_hiker(), 3.0);
-        assert_eq!(plan.status, PlanStatus::Comfortable);
     }
 }
