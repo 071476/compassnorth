@@ -130,7 +130,7 @@ fn json_output_carries_the_storm_verdict() {
     let report: serde_json::Value =
         serde_json::from_str(&out).expect("output should be valid JSON");
 
-    assert_eq!(report["schema_version"].as_u64(), Some(1));
+    assert_eq!(report["schema_version"].as_u64(), Some(2));
     assert_eq!(report["risk"]["level"].as_str(), Some("high"));
     assert_eq!(report["time_window"]["status"].as_str(), Some("tight"));
     assert_eq!(report["route"]["distance_km"].as_f64(), Some(10.0));
@@ -213,7 +213,7 @@ fn json_storm_report_matches_the_text_analysis() {
     let report: serde_json::Value =
         serde_json::from_str(&stdout).expect("stdout should be valid JSON");
 
-    assert_eq!(report["schema_version"], 1);
+    assert_eq!(report["schema_version"], 2);
     assert_eq!(report["risk"]["level"], "high");
     assert_eq!(report["time_window"]["status"], "tight");
     assert_eq!(report["outlook"].as_array().unwrap().len(), 4);
@@ -258,6 +258,7 @@ fn json_report_has_exactly_the_documented_top_level_keys() {
     assert_eq!(
         keys,
         [
+            "forecast",
             "gear",
             "outlook",
             "risk",
@@ -287,4 +288,76 @@ fn json_mode_prints_nothing_on_stdout_when_it_fails() {
     assert!(!ok);
     assert!(stdout.is_empty(), "no partial JSON on failure: {stdout}");
     assert!(stderr.contains("cannot read weather file"));
+}
+
+#[test]
+fn stale_forecast_is_flagged_in_the_json_report() {
+    let (stdout, stderr, ok) = run_split(&[
+        "--distance-km",
+        "10",
+        "--elevation-gain-m",
+        "400",
+        "--water-liters",
+        "1.5",
+        "--weather-json",
+        &fixture("weather-storm.json"),
+        "--now",
+        "2026-12-08T18:00",
+        "--json",
+    ]);
+
+    assert!(ok, "stderr: {stderr}");
+    let report: serde_json::Value =
+        serde_json::from_str(&stdout).expect("stdout should be valid JSON");
+
+    assert_eq!(report["forecast"]["age_hours"].as_f64(), Some(6.0));
+    assert_eq!(report["forecast"]["stale"].as_bool(), Some(true));
+
+    let reasons = report["risk"]["reasons"].as_array().unwrap();
+    assert!(
+        reasons
+            .iter()
+            .any(|r| r.as_str().unwrap().contains("h old"))
+    );
+}
+
+#[test]
+fn fresh_forecast_reports_no_staleness() {
+    let (stdout, stderr, ok) = run_split(&[
+        "--gpx",
+        &fixture("lake-louise.gpx"),
+        "--water-liters",
+        "2",
+        "--weather-json",
+        &fixture("weather-calm.json"),
+        "--json",
+    ]);
+
+    assert!(ok, "stderr: {stderr}");
+    let report: serde_json::Value =
+        serde_json::from_str(&stdout).expect("stdout should be valid JSON");
+
+    assert_eq!(report["forecast"]["age_hours"].as_f64(), Some(0.0));
+    assert_eq!(report["forecast"]["stale"].as_bool(), Some(false));
+}
+
+#[test]
+fn malformed_now_fails_without_stdout() {
+    let (stdout, stderr, ok) = run_split(&[
+        "--distance-km",
+        "10",
+        "--elevation-gain-m",
+        "400",
+        "--water-liters",
+        "1.5",
+        "--weather-json",
+        &fixture("weather-calm.json"),
+        "--now",
+        "tomorrow",
+        "--json",
+    ]);
+
+    assert!(!ok);
+    assert!(stdout.is_empty(), "stdout: {stdout}");
+    assert!(stderr.contains("bad local time"), "stderr: {stderr}");
 }

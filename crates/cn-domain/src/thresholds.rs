@@ -65,3 +65,20 @@ pub const BIG_CLIMB_M: f64 = 800.0;
 /// score penalty. Comfortable in the planner, headlamp in cn-safety,
 /// and risk penalties in cn-risk must all agree on this single value.
 pub const DAYLIGHT_MARGIN_COMFORT_H: f64 = 2.0;
+
+// ---- Profile sensitivity ----
+
+/// Routes scoring above this count as hard for an experienced, fit profile.
+pub const ROUTE_DIFFICULTY_HARD: f64 = 25.0;
+/// Stricter difficulty limit applied when experience or fitness is low.
+pub const ROUTE_DIFFICULTY_HARD_STRICT: f64 = 15.0;
+/// Experience level at or below which the strict difficulty limit applies.
+pub const LOW_EXPERIENCE_LEVEL: u8 = 3;
+/// Fitness level at or below which demanding routes add a warning.
+pub const LOW_FITNESS_LEVEL: u8 = 3;
+
+// ---- Forecast freshness ----
+
+/// A forecast older than this is stale: warn the user to refresh when
+/// they have signal. Applies to saved (offline) forecasts.
+pub const FORECAST_MAX_AGE_HOURS: f64 = 3.0;

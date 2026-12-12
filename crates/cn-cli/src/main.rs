@@ -47,6 +47,11 @@ struct Args {
     #[arg(long)]
     weather_json: Option<String>,
 
+    /// Local time of the analysis ("YYYY-MM-DDTHH:MM", forecast timezone).
+    /// Enables the forecast-age check; when omitted the age is 0.
+    #[arg(long)]
+    now: Option<String>,
+
     /// Water carried in liters
     #[arg(long)]
     water_liters: f64,
@@ -152,6 +157,11 @@ async fn main() -> Result<()> {
         })
         .collect();
 
+    let forecast_age_h = match &args.now {
+        Some(reference) => cn_weather::forecast_age_h(&outlook.now, reference)?,
+        None => 0.0,
+    };
+
     let input = RiskInput {
         route,
         profile,
@@ -162,6 +172,7 @@ async fn main() -> Result<()> {
         hours_until_sunset,
         water_liters: args.water_liters,
         outlook: hourly_conditions,
+        forecast_age_h,
     };
 
     let assessment = assess_risk(&input);
@@ -211,6 +222,10 @@ async fn main() -> Result<()> {
                     precipitation_probability_pct: h.precipitation_probability,
                 })
                 .collect(),
+            forecast: output::ForecastAgeOut::new(
+                forecast_age_h,
+                forecast_age_h > cn_domain::thresholds::FORECAST_MAX_AGE_HOURS,
+            ),
             time_window: output::TimeWindowOut {
                 sunset: hour_label(&outlook.sunset).to_string(),
                 estimated_hours: plan.estimated_hours,
@@ -238,6 +253,14 @@ async fn main() -> Result<()> {
     }
 
     println!();
+    if forecast_age_h > cn_domain::thresholds::FORECAST_MAX_AGE_HOURS {
+        println!(
+            "Note: forecast is {:.1} h old; refresh when you have signal",
+            forecast_age_h
+        );
+        println!();
+    }
+
     println!("Route:");
     println!("  Distance: {:.2} km", distance_km);
     println!("  Elevation gain: {:.0} m", elevation_gain_m);

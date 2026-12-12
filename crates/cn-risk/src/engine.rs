@@ -31,6 +31,9 @@ pub struct RiskInput {
     /// Hourly conditions expected while the user is on the route.
     #[serde(default)]
     pub outlook: Vec<HourlyConditions>,
+    /// Age of the forecast in use, in hours; 0.0 means fresh.
+    #[serde(default)]
+    pub forecast_age_h: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -153,9 +156,33 @@ pub fn assess_risk(input: &RiskInput) -> RiskAssessment {
         ));
     }
 
-    if input.route.difficulty_score() > 25.0 {
+    let difficulty_limit = if input.profile.experience_level <= LOW_EXPERIENCE_LEVEL {
+        ROUTE_DIFFICULTY_HARD_STRICT
+    } else {
+        ROUTE_DIFFICULTY_HARD
+    };
+    if input.route.difficulty_score() > difficulty_limit {
         score += 15.0;
-        reasons.push("Route difficulty is high for the selected profile".into());
+        if input.route.difficulty_score() > ROUTE_DIFFICULTY_HARD {
+            reasons.push("Route difficulty is high for the selected profile".into());
+        } else {
+            reasons.push("Route difficulty is high for an inexperienced hiker".into());
+        }
+    }
+
+    if input.profile.fitness_level <= LOW_FITNESS_LEVEL
+        && input.route.difficulty_score() > ROUTE_DIFFICULTY_HARD_STRICT
+    {
+        score += 15.0;
+        reasons.push("Physical demand is high for the selected fitness level".into());
+    }
+
+    if input.forecast_age_h > FORECAST_MAX_AGE_HOURS {
+        score += 10.0;
+        reasons.push(format!(
+            "Forecast is {:.1} h old: conditions may have changed, refresh when you have signal",
+            input.forecast_age_h
+        ));
     }
 
     let plan = evaluate_time_window(&input.route, &input.profile, input.hours_until_sunset);
@@ -255,6 +282,7 @@ mod tests {
             hours_until_sunset: 6.0,
             water_liters: 2.0,
             outlook: Vec::new(),
+            forecast_age_h: 0.0,
         }
     }
 

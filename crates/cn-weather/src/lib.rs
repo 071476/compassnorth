@@ -203,6 +203,115 @@ pub async fn get_outlook(latitude: f64, longitude: f64) -> Result<WeatherOutlook
     parse_outlook(&json)
 }
 
+/// Hours elapsed between the forecast timestamp and the reference time.
+///
+/// Both are local ISO times ("YYYY-MM-DDTHH:MM") in the same timezone.
+/// A reference time before the forecast clamps to 0.0. Malformed or
+/// out-of-range input is an error, never a silent zero.
+pub fn forecast_age_h(forecast_time: &str, now: &str) -> Result<f64> {
+    let forecast_min = absolute_minutes(forecast_time)?;
+    let now_min = absolute_minutes(now)?;
+    Ok(((now_min - forecast_min) as f64 / 60.0).max(0.0))
+}
+
+/// Minutes since 1970-01-01T00:00 for a "YYYY-MM-DDTHH:MM" local time.
+fn absolute_minutes(time: &str) -> Result<i64> {
+    let (date, clock) = time
+        .split_once('T')
+        .ok_or_else(|| anyhow!("bad local time: {time}"))?;
+    let mut ymd = date.split('-');
+    let year = parse_part(ymd.next(), time, 1..=9999)?;
+    let month = parse_part(ymd.next(), time, 1..=12)?;
+    let day = parse_part(ymd.next(), time, 1..=31)?;
+    let mut hm = clock.split(':');
+    let hour = parse_part(hm.next(), time, 0..=23)?;
+    let minute = parse_part(hm.next(), time, 0..=59)?;
+
+    Ok(days_from_civil(year, month, day) * 24 * 60 + hour * 60 + minute)
+}
+
+fn parse_part(part: Option<&str>, time: &str, range: std::ops::RangeInclusive<i64>) -> Result<i64> {
+    let value: i64 = part
+        .ok_or_else(|| anyhow!("bad local time: {time}"))?
+        .parse()
+        .with_context(|| format!("bad local time: {time}"))?;
+    if !range.contains(&value) {
+        bail!("bad local time: {time}");
+    }
+    Ok(value)
+}
+
+/// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+#[cfg(test)]
+mod forecast_age_tests {
+    use super::*;
+
+    fn age(a: &str, b: &str) -> f64 {
+        forecast_age_h(a, b).unwrap()
+    }
+
+    #[test]
+    fn age_within_the_same_day() {
+        assert!((age("2026-12-08T09:00", "2026-12-08T12:00") - 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn age_crosses_midnight() {
+        assert!((age("2026-12-08T23:00", "2026-12-09T01:30") - 2.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn age_crosses_month_boundary() {
+        assert!((age("2026-11-30T23:00", "2026-12-01T01:00") - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn age_crosses_year_boundary() {
+        assert!((age("2026-12-31T23:00", "2027-01-01T01:00") - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn age_spans_a_leap_day() {
+        assert!((age("2028-02-28T12:00", "2028-03-01T12:00") - 48.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn age_spans_february_in_a_common_year() {
+        assert!((age("2027-02-28T12:00", "2027-03-01T12:00") - 24.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn reference_before_forecast_clamps_to_zero() {
+        assert_eq!(age("2026-12-08T15:00", "2026-12-08T14:00"), 0.0);
+    }
+
+    #[test]
+    fn malformed_reference_is_an_error() {
+        assert!(forecast_age_h("2026-12-08T12:00", "tomorrow").is_err());
+    }
+
+    #[test]
+    fn out_of_range_fields_are_errors() {
+        for bad in [
+            "2026-13-08T12:00",
+            "2026-12-00T12:00",
+            "2026-12-08T24:00",
+            "2026-12-08T12:60",
+        ] {
+            assert!(forecast_age_h(bad, "2026-12-08T12:00").is_err(), "{bad}");
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

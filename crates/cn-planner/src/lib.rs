@@ -31,9 +31,9 @@ fn surface_factor(surface: Surface) -> f64 {
 }
 
 pub fn estimate_route_time(route: &Route, profile: &UserProfile) -> f64 {
-    let pace = profile.average_pace_kmh.max(MIN_PACE_KMH);
+    let pace = profile.average_pace_kmh.max(MIN_PACE_KMH) * profile.speed_factor();
     let walking_hours = route.distance_km / pace;
-    let climbing_hours = route.elevation_gain_m / ASCENT_METERS_PER_HOUR;
+    let climbing_hours = route.elevation_gain_m / (ASCENT_METERS_PER_HOUR * profile.speed_factor());
 
     (walking_hours + climbing_hours) * surface_factor(route.surface)
 }

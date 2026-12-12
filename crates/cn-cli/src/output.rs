@@ -9,7 +9,7 @@ use cn_risk::RiskLevel;
 use cn_safety::Priority;
 use serde::Serialize;
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Serialize)]
 pub struct Report {
@@ -17,6 +17,7 @@ pub struct Report {
     pub route: RouteOut,
     pub weather_now: HourOut,
     pub outlook: Vec<HourOut>,
+    pub forecast: ForecastAgeOut,
     pub time_window: TimeWindowOut,
     pub risk: RiskOut,
     pub gear: Vec<GearOut>,
@@ -84,5 +85,22 @@ pub fn priority_name(priority: &Priority) -> &'static str {
     match priority {
         Priority::Required => "required",
         Priority::Recommended => "recommended",
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ForecastAgeOut {
+    /// Hours between the forecast timestamp and the moment of analysis.
+    pub age_hours: f64,
+    /// True when the forecast is older than the freshness policy.
+    pub stale: bool,
+}
+
+impl ForecastAgeOut {
+    pub fn new(age_hours: f64, stale: bool) -> Self {
+        Self {
+            age_hours: (age_hours * 100.0).round() / 100.0,
+            stale,
+        }
     }
 }
